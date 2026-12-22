@@ -1,0 +1,175 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Docker implementation manual | 28213</title><style>*{box-sizing:border-box}body{margin:0;background:#f2f5f7;color:#14232e;font:16px/1.6 system-ui,sans-serif}header{background:#103b45;color:white;padding:20px max(5vw,18px);display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}header strong{letter-spacing:.05em}nav{display:flex;gap:16px;flex-wrap:wrap}nav a{color:#e2f4f3;text-decoration:none}nav a:hover{text-decoration:underline}main{max-width:1050px;margin:auto;padding:32px 20px 50px}h1{font-size:clamp(2rem,5vw,3rem);line-height:1.15;margin:0 0 15px}h2{color:#103b45;line-height:1.25}h3{margin-bottom:8px}p{margin:8px 0 15px}.hero{background:#143f4c;color:white;padding:32px;border-radius:16px;margin-bottom:24px}.hero h2{color:white}.eyebrow{font-size:.78rem;text-transform:uppercase;letter-spacing:.13em;color:#16836d;font-weight:700}.hero .eyebrow{color:#8addce}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:16px}.card{background:white;padding:24px;border:1px solid #dce4e7;border-radius:12px;margin-bottom:16px}.avatar{background:#85d2c3;color:#133b45;font-size:32px;font-weight:800;border-radius:50%;width:84px;height:84px;display:grid;place-items:center;float:right}.tag{display:inline-block;background:#e5f1ee;padding:4px 10px;border-radius:5px;margin:3px;color:#174b46;font-size:14px}a{color:#086b60}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#10232d;color:#e5f8f3;padding:16px;border-radius:8px;font:14px/1.5 monospace}table{width:100%;border-collapse:collapse}th,td{padding:9px;text-align:left;border-bottom:1px solid #dce4e7;vertical-align:top}label{display:block;font-weight:650;margin-bottom:5px}input,select,textarea{width:100%;padding:10px;border:1px solid #b5c9cb;background:white;border-radius:6px;font:inherit;color:#14232e}textarea{min-height:65px;resize:vertical}.field{margin-bottom:12px}button{background:#0d7366;border:0;color:white;font:inherit;font-weight:700;padding:12px 18px;border-radius:7px;cursor:pointer}button.secondary{background:#e4efed;color:#164a43}button:hover{filter:brightness(.94)}.actions{display:flex;gap:10px;flex-wrap:wrap}.muted{color:#547079}.diagram{display:grid;gap:8px;text-align:center;font-weight:650}.diagram div{background:#e6f3f1;padding:12px;border-radius:7px}.diagram .backends{display:flex;gap:8px;justify-content:center;background:none;padding:0;flex-wrap:wrap}.diagram .backends span{background:#e6f3f1;padding:12px;border-radius:7px}footer{text-align:center;color:#526d72;padding:20px;border-top:1px solid #dce4e7}#report-preview{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 system-ui,sans-serif}img{max-width:100%;height:auto;border-radius:8px} @media(max-width:550px){.hero,.card{padding:18px}.avatar{float:none;margin-bottom:14px}}@media print{body{background:white;color:#111}header,footer,.no-print{display:none!important}main{padding:0;max-width:none}.card{border:none;padding:0;margin:0}#report-preview{font:11pt/1.35 Arial,sans-serif}h1{font-size:20pt}}</style></head><body><header><strong>28213 · Linux Final / Docker</strong><nav aria-label="Project pages"><a href="https://portfolio.sid28213.lab.test/">Portfolio</a><a href="https://manual.sid28213.lab.test/">Manual</a><a href="https://reports.sid28213.lab.test/">DC Report</a></nav></header><main><section class="hero"><div class="eyebrow">Beginner manual · 28213</div><h1>Docker + NGINX load balancing</h1><p>Build, operate, test and recover a three-backend web service on Ubuntu Server.</p></section><section class="card"><h2>Architecture</h2><div class="diagram"><div>Host browser / SSH</div><span>↓ HTTPS :443</span><div>Ubuntu 24.04 · docker-lb-sid28213 · 192.168.213.20<br>Host NGINX gateway / TLS</div><span>↓ Round-robin requests</span><div class="backends"><span>app1 · 8081</span><span>app2 · 8082</span><span>app3 · 8083</span></div><span>↓ Read-only bind mounts</span><div>Portfolio · Manual · DC Report<br>/opt/final-sid28213/sites/</div></div><p>2 vCPUs, 2 GiB RAM, 25 GiB thin-provisioned system disk, host-only static address plus NAT for package downloads.</p></section><section class="card"><h2>Contents</h2><ol><li><a href="#setup">VM, packages and Docker</a></li><li><a href="#containers">Compose and backend ports</a></li><li><a href="#gateway">Gateway, HTTPS and domains</a></li><li><a href="#tests">Failover and persistence</a></li><li><a href="#security">SSH, monitoring and troubleshooting</a></li><li><a href="#evidence">Verification evidence and handover</a></li><li><a href="#configuration-reference">Complete configuration reference</a></li></ol></section><section class="card" id="setup"><h2>1. Setup: what, why, how</h2><p>An image is a reusable application template; a container is a running instance. Docker Compose describes several containers in one YAML file. The VM isolates the project from the host and the LVM project.</p><pre>hostnamectl
+ip -br -4 addr
+sudo docker version
+sudo docker compose version
+cd /opt/final-sid28213
+find . -maxdepth 2 -type d</pre><p>Docker Engine and Compose are installed through Docker's official Ubuntu APT repository. NGINX, Glances, OpenSSH and PAM run on the VM itself.</p></section><section class="card" id="containers"><h2>2. Three replicas, shared files</h2><p>Every backend serves the same three folders using a read-only bind mount. This keeps website files outside the container lifecycle. Ports 8081, 8082 and 8083 bind to VM loopback only. The backend configurations identify each replica with an X-Backend-ID header.</p><pre>cd /opt/final-sid28213
+sudo docker compose config
+sudo docker compose up -d
+sudo docker compose ps
+curl -I http://127.0.0.1:8081/portfolio/
+curl -I http://127.0.0.1:8082/manual/
+curl -I http://127.0.0.1:8083/dcreport/</pre><p>There are exactly three containers: app1_sid28213, app2_sid28213 and app3_sid28213. The gateway is NOT a container.</p></section><section class="card" id="gateway"><h2>3. One HTTPS gateway</h2><p>NGINX selects backend servers round-robin. Each hostname maps to a different content folder on each backend. TLS protects traffic to the gateway; the self-signed SAN certificate is for this lab only.</p><pre>sudo nginx -t
+sudo systemctl is-active nginx
+sudo ss -lntp
+openssl x509 -in /etc/nginx/ssl-exam-sid28213/sites.crt -noout -ext subjectAltName
+curl -I --cacert /etc/nginx/ssl-exam-sid28213/sites.crt --resolve portfolio.sid28213.lab.test:443:192.168.213.20 https://portfolio.sid28213.lab.test/</pre><p>HTTP redirects to HTTPS. Use the actual hostname for TLS; compare the certificate fingerprint before trusting a lab certificate.</p></section><section class="card" id="tests"><h2>4. Controlled failover and persistence</h2><p>Record SHA-256 hashes first. Stop app2, test the surviving backends, restart app2, then verify hashes after restarting all containers. This is service redundancy, not protection from a VM or shared-disk outage.</p><pre>cd /opt/final-sid28213
+sha256sum sites/*/index.html
+sudo docker compose stop app2
+sudo docker compose ps
+# Repeat HTTPS tests on the host computer
+sudo docker compose start app2
+sudo docker compose restart
+sha256sum -c /opt/final-sid28213/site-hashes.sha256</pre></section><section class="card" id="security"><h2>5. Security and troubleshooting</h2><p>Use SSH public key plus a private Google Authenticator TOTP on the student account. Never show private keys, QR codes or OTP secrets. Root recovery access is key-only. Run administrative commands from the administrator account.</p><pre>glances
+sudo docker stats --no-stream
+sudo docker compose ps
+sudo docker logs --tail 20 app1_sid28213
+sudo journalctl -u nginx -n 20 --no-pager
+sudo nginx -t
+uptime; free -h; df -h
+sudo ss -lntp</pre><table><thead><tr><th>Symptom</th><th>Check / correction</th></tr></thead><tbody><tr><td>Connection refused</td><td>Check VM reachability and service status. The first SSH attempts during initial boot timed out or were refused; SSH became ready after cloud-init finished.</td></tr><tr><td>502 Bad Gateway</td><td>Inspect Compose status, backend loopback ports and NGINX error log.</td></tr><tr><td>404 Not Found</td><td>Check domain routing and mounted folder paths.</td></tr><tr><td>TLS warning</td><td>Self-signed lab certificate; check SAN and fingerprint.</td></tr><tr><td>Direct backend access denied</td><td>Expected: backend ports only listen on 127.0.0.1.</td></tr></tbody></table></section><section class="card" id="evidence"><h2>6. Final verification and handover</h2><p>Use the live terminal and browser to verify the three sites, PDF export, backend headers, failover, hash checks, monitoring and reboot recovery.</p><pre>sudo systemctl is-active docker nginx ssh
+cd /opt/final-sid28213
+sudo docker compose ps
+sudo nginx -t
+sha256sum -c site-hashes.sha256</pre><p>Configuration: /opt/final-sid28213/compose.yaml; backend files under conf; gateway /etc/nginx/sites-available/final-sid28213.conf. Keep secrets private and back up content independently.</p><div id="verified-evidence"><h3>Actual verification results — 17 December 2026</h3><table><thead><tr><th>Test</th><th>Observed result</th></tr></thead><tbody><tr><td>Three backend service replicas</td><td>All 9 backend/site requests returned HTTP 200; three container IDs appeared in repeated host HTTPS requests.</td></tr><tr><td>HTTPS / HTTP redirect</td><td>Three domains HTTP 200 over HTTPS; HTTP 301 redirect to the matching domain.</td></tr><tr><td>Private backend ports</td><td>Direct host requests to 8081, 8082 and 8083 failed as expected.</td></tr><tr><td>Failover</td><td>With app2 stopped, app1 and app3 answered; all three domains still returned HTTP 200.</td></tr><tr><td>Recovery / persistence</td><td>All three backend IDs returned after restarting; three website SHA-256 hashes matched after container restart and guest reboot.</td></tr><tr><td>Reboot recovery</td><td>Docker, NGINX and SSH active; all three websites OK; no failed systemd units.</td></tr><tr><td>PDF</td><td>Night shift generated a one-page A4 PDF, using simulated data.</td></tr><tr><td>SSH</td><td>Student key+OTP configured; missing key and invalid OTP denied. The student successfully logged in with the correct authenticator code on 20 December 2026. Show a fresh successful login in the demonstration.</td></tr></tbody></table><p><a href="verification-28213.txt">View actual infrastructure verification output</a>. The manual was intentionally updated after the failure/reboot evidence was recorded; a new checksum baseline covers the final content.</p><h3>Actual browser and report evidence — 17 December 2026</h3><p>The portfolio, manual and shift-report pages were opened through their HTTPS hostnames using a real Chromium browser in an isolated test profile. All three shift periods were verified. The Night report was downloaded as a PDF, with a previous-day start and current-day end.</p><figure><img src="portfolio-browser.png" alt="Portfolio website loaded through HTTPS"><figcaption>Portfolio: Student ID 28213.</figcaption></figure><figure><img src="manual-browser.png" alt="Docker load balancing manual architecture"><figcaption>Manual: actual running architecture page.</figcaption></figure><figure><img src="report-browser.png" alt="Night shift report form with sample data"><figcaption>Report form: simulated findings and cross-midnight period.</figcaption></figure><figure><img src="report-preview-browser.png" alt="Complete generated night shift preview"><figcaption>Report preview: before PDF download.</figcaption></figure></div></section><section class="card" id="configuration-reference"><h2>7. Complete configuration reference</h2><p>Actual active Compose, backend and gateway configuration files, captured from this VM on 20 December 2026. Do not recreate containers, certificates or secrets just for the video.</p><h3>Docker Compose: compose.yaml</h3><pre>name: final-sid28213
+services:
+  app1:
+    image: nginx:stable-alpine
+    container_name: app1_sid28213
+    restart: unless-stopped
+    ports: [&quot;127.0.0.1:8081:80&quot;]
+    volumes:
+      - ./sites:/usr/share/nginx/html:ro
+      - ./conf/backend1.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;wget -q -O /dev/null http://127.0.0.1/portfolio/ || exit 1&quot;]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+  app2:
+    image: nginx:stable-alpine
+    container_name: app2_sid28213
+    restart: unless-stopped
+    ports: [&quot;127.0.0.1:8082:80&quot;]
+    volumes:
+      - ./sites:/usr/share/nginx/html:ro
+      - ./conf/backend2.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;wget -q -O /dev/null http://127.0.0.1/portfolio/ || exit 1&quot;]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+  app3:
+    image: nginx:stable-alpine
+    container_name: app3_sid28213
+    restart: unless-stopped
+    ports: [&quot;127.0.0.1:8083:80&quot;]
+    volumes:
+      - ./sites:/usr/share/nginx/html:ro
+      - ./conf/backend3.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;wget -q -O /dev/null http://127.0.0.1/portfolio/ || exit 1&quot;]
+      interval: 15s
+      timeout: 3s
+      retries: 3</pre><h3>Three NGINX backend configuration files</h3><pre># conf/backend1.conf
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+    add_header X-Backend-ID &quot;app1-sid28213&quot; always;
+    location / { try_files $uri $uri/ =404; }
+}
+
+# conf/backend2.conf
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+    add_header X-Backend-ID &quot;app2-sid28213&quot; always;
+    location / { try_files $uri $uri/ =404; }
+}
+
+# conf/backend3.conf
+server {
+    listen 80;
+    server_name _;
+    root /usr/share/nginx/html;
+    index index.html;
+    add_header X-Backend-ID &quot;app3-sid28213&quot; always;
+    location / { try_files $uri $uri/ =404; }
+}</pre><h3>NGINX host gateway</h3><pre>upstream exam_apps_sid28213 {
+  server 127.0.0.1:8081 max_fails=1 fail_timeout=10s;
+  server 127.0.0.1:8082 max_fails=1 fail_timeout=10s;
+  server 127.0.0.1:8083 max_fails=1 fail_timeout=10s;
+}
+server {
+  listen 80 default_server;
+  server_name portfolio.sid28213.lab.test manual.sid28213.lab.test reports.sid28213.lab.test;
+  return 301 https://$host$request_uri;
+}
+server {
+  listen 443 ssl default_server;
+  server_name portfolio.sid28213.lab.test;
+  ssl_certificate /etc/nginx/ssl-exam-sid28213/sites.crt;
+  ssl_certificate_key /etc/nginx/ssl-exam-sid28213/sites.key;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  location / {
+    proxy_pass http://exam_apps_sid28213/portfolio/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_connect_timeout 1s;
+    proxy_next_upstream error timeout http_502 http_503 http_504;
+    proxy_next_upstream_tries 3;
+  }
+}
+server {
+  listen 443 ssl;
+  server_name manual.sid28213.lab.test;
+  ssl_certificate /etc/nginx/ssl-exam-sid28213/sites.crt;
+  ssl_certificate_key /etc/nginx/ssl-exam-sid28213/sites.key;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  location / {
+    proxy_pass http://exam_apps_sid28213/manual/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_connect_timeout 1s;
+    proxy_next_upstream error timeout http_502 http_503 http_504;
+    proxy_next_upstream_tries 3;
+  }
+}
+server {
+  listen 443 ssl;
+  server_name reports.sid28213.lab.test;
+  ssl_certificate /etc/nginx/ssl-exam-sid28213/sites.crt;
+  ssl_certificate_key /etc/nginx/ssl-exam-sid28213/sites.key;
+  ssl_protocols TLSv1.2 TLSv1.3;
+  location / {
+    proxy_pass http://exam_apps_sid28213/dcreport/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_connect_timeout 1s;
+    proxy_next_upstream error timeout http_502 http_503 http_504;
+    proxy_next_upstream_tries 3;
+  }
+}</pre><h3>TLS certificate setup and verification</h3><pre># Certificate build reference: do not regenerate the working certificate.
+sudo mkdir -p /etc/nginx/ssl-exam-sid28213
+sudo openssl req -x509 -newkey rsa:2048 -nodes -days 90 \
+  -keyout /etc/nginx/ssl-exam-sid28213/sites.key \
+  -out /etc/nginx/ssl-exam-sid28213/sites.crt \
+  -subj &quot;/CN=portfolio.sid28213.lab.test&quot; \
+  -addext &quot;subjectAltName=DNS:portfolio.sid28213.lab.test,DNS:manual.sid28213.lab.test,DNS:reports.sid28213.lab.test,IP:192.168.213.20&quot;
+sudo chmod 600 /etc/nginx/ssl-exam-sid28213/sites.key
+sudo openssl x509 -in /etc/nginx/ssl-exam-sid28213/sites.crt -noout -dates -ext subjectAltName -fingerprint -sha256</pre><p>The SAN certificate covers the three DNS names and the VM IP. The public certificate is copied to the host. The private key stays on Ubuntu.</p><h3>Host verification and private port denial</h3><pre># HOST: verify all public endpoints with the lab certificate
+cd ~/Downloads/Linux-Final-P2-28213
+for site in portfolio manual reports; do
+  curl -fsSI --cacert p2-lab-certificate.crt &quot;https://$site.sid28213.lab.test/&quot; | grep -Ei &quot;HTTP/|X-Backend-ID&quot;
+  curl -sI &quot;http://$site.sid28213.lab.test/&quot; | grep -Ei &quot;HTTP/|location:&quot;
+done
+# HOST: backend ports should refuse direct connections
+for port in 8081 8082 8083; do
+  curl -I --connect-timeout 2 --max-time 3 &quot;http://192.168.213.20:$port/portfolio/&quot;
+done</pre><h3>Troubleshooting logs</h3><pre>tail -n 10 /var/log/nginx/access.log
+tail -n 10 /var/log/nginx/error.log
+journalctl -u nginx -n 20 --no-pager</pre><p>Check container status and loopback connectivity first when a gateway returns 502; review the error log to identify an unavailable backend. An HTTP 404 points to an incorrect path or missing file. Backend ports intentionally reject host-side requests.</p><p>20 December audit: three healthy containers; all nine loopback site/backend pairs returned HTTP 200; all three direct backend ports were inaccessible from the host; student login with public key and OTP succeeded. The manual was intentionally expanded after the earlier hash checks. The previous baseline is backed up; the current baseline records the revised content.</p></section></main><footer>AUCA · Linux Administration · Student ID 28213 · Option 2</footer></body></html>
